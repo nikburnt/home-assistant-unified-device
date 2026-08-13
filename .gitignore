@@ -1,0 +1,8 @@
+.DS_Store
+.brooks-lint-history.json
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.py[cod]
+uv.lock

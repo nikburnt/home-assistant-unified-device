@@ -1,0 +1,61 @@
+{
+  "title": "Unified Device",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Create unified device",
+        "description": "Select two or more Home Assistant devices that represent the same physical device.",
+        "data": {
+          "name": "Unified device name",
+          "source_devices": "Source devices in priority order"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure unified device",
+        "description": "Source entities are never renamed, hidden, or disabled.",
+        "data": {
+          "name": "Unified device name",
+          "source_devices": "Source devices in priority order"
+        }
+      },
+      "component": {
+        "title": "Review {component}",
+        "description": "Component {current} of {total} · {domain}. Put source entities in priority order.",
+        "data": {
+          "include_component": "Create this component",
+          "component_name": "Display name",
+          "source_entities": "Ordered source entities"
+        }
+      }
+    },
+    "error": {
+      "component_required": "Create at least one logical component.",
+      "device_already_configured": "One of these source devices already belongs to another unified device.",
+      "device_not_found": "One of the selected devices no longer exists.",
+      "duplicate_source": "A source entity can appear only once in a component.",
+      "invalid_source": "Select only entities offered for this component domain.",
+      "no_supported_entities": "The selected devices have no supported enabled entities.",
+      "source_already_used": "This source entity is already used by another component.",
+      "source_required": "Select at least one source entity.",
+      "source_unavailable": "One of the source entities is missing or disabled.",
+      "two_devices_required": "Select at least two devices."
+    },
+    "abort": {
+      "reconfigure_successful": "Unified device updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Routing settings",
+        "description": "Observable commands fall back after this confirmation timeout.",
+        "data": {
+          "confirm_timeout": "Confirmation timeout"
+        },
+        "data_description": {
+          "confirm_timeout": "Seconds to wait for the selected source to report the requested state."
+        }
+      }
+    }
+  }
+}

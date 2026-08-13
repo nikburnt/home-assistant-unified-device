@@ -1,0 +1,12 @@
+{
+  "domain": "unified_device",
+  "name": "Unified Device",
+  "codeowners": ["@nikburnt"],
+  "config_flow": true,
+  "documentation": "https://github.com/nikburnt/home-assistant-unified-device",
+  "integration_type": "helper",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/nikburnt/home-assistant-unified-device/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
