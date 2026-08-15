@@ -182,3 +182,51 @@ async def test_enum_sensor_combines_options_from_all_sources(
     state = hass.states.get(sensor.entity_id)
     assert state.state == "idle"
     assert state.attributes["options"] == ["idle", "running", "error"]
+
+
+async def test_uptime_sensor_restores_native_datetime(
+    hass: HomeAssistant,
+) -> None:
+    """Timestamp-like source states are converted back from HA state strings."""
+    source_config = MockConfigEntry(domain="test", title="Sources")
+    source_config.add_to_hass(hass)
+    registry = er.async_get(hass)
+    source = registry.async_get_or_create(
+        Platform.SENSOR,
+        "test",
+        "uptime",
+        config_entry=source_config,
+        suggested_object_id="source_uptime",
+        original_device_class="uptime",
+    )
+    source_state = "2026-08-15T07:17:09+00:00"
+    hass.states.async_set(source.entity_id, source_state)
+    await hass.async_block_till_done()
+
+    component = ComponentConfig(
+        component_id="uptime",
+        name="Uptime",
+        domain=Platform.SENSOR,
+        source_entry_ids=(source.id,),
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Test Uptime",
+        data={
+            CONF_DEVICE_UID: "uptime-device",
+            CONF_SOURCE_DEVICES: ["matter", "fallback"],
+            CONF_COMPONENTS: [component.as_dict()],
+        },
+        options={},
+        version=1,
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    public_entries = er.async_entries_for_config_entry(registry, entry.entry_id)
+    sensor = next(
+        item for item in public_entries if item.unique_id == "uptime-device_uptime"
+    )
+    assert hass.states.get(sensor.entity_id).state == source_state

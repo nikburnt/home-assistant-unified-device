@@ -196,3 +196,129 @@ async def test_sonoff_and_matter_switch_purposes_keep_word_order(
     )
     assert frozenset((native_main.entity_id, matter_main.entity_id)) in by_sources
     assert frozenset((native_led.entity_id,)) in by_sources
+
+
+async def test_explicit_channel_name_can_overlap_device_name(
+    hass: HomeAssistant,
+) -> None:
+    """A Main channel still matches when Main is also part of the device name."""
+    source_entry = MockConfigEntry(domain="test", title="Sources")
+    source_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    sonoff_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "corridor-sonoff")},
+        name="Corridor Main Switch (SONOFF)",
+    )
+    matter_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "corridor-matter")},
+        name="Corridor Main Switch (Matter)",
+    )
+    registry = er.async_get(hass)
+    sonoff_main = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "corridor-sonoff-main",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="corridor_main_switch_sonoff_main",
+        original_name="Corridor Main Switch",
+    )
+    matter_main = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "corridor-matter-main",
+        config_entry=source_entry,
+        device_id=matter_device.id,
+        suggested_object_id="corridor_main_switch_matter_main",
+        original_name="Switch (1)",
+        translation_key="switch",
+    )
+    sonoff_ambient = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "corridor-sonoff-ambient",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="corridor_main_switch_sonoff_ambient",
+        original_name="Corridor Main Switch",
+    )
+    matter_ambient = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "corridor-matter-ambient",
+        config_entry=source_entry,
+        device_id=matter_device.id,
+        suggested_object_id="corridor_main_switch_matter_ambient",
+        original_name="Switch (2)",
+        translation_key="switch",
+    )
+    registry.async_update_entity(sonoff_main.entity_id, name="Main")
+    registry.async_update_entity(matter_main.entity_id, name="Main")
+    registry.async_update_entity(sonoff_ambient.entity_id, name="Ambient")
+    registry.async_update_entity(matter_ambient.entity_id, name="Ambient")
+
+    suggestions = suggest_components(hass, [sonoff_device.id, matter_device.id])
+
+    matching = next(
+        item
+        for item in suggestions
+        if set(item.entity_ids) == {sonoff_main.entity_id, matter_main.entity_id}
+    )
+    assert matching.name == "Main"
+    assert matching.entity_ids == (sonoff_main.entity_id, matter_main.entity_id)
+
+
+async def test_generic_sensor_classes_use_local_purpose_names(
+    hass: HomeAssistant,
+) -> None:
+    """Generic device classes do not replace Connection and RSSI names."""
+    source_entry = MockConfigEntry(domain="test", title="Sources")
+    source_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    sonoff_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "corridor-sonoff")},
+        name="Corridor Main Switch (SONOFF)",
+    )
+    matter_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "corridor-matter")},
+        name="Corridor Main Switch (Matter)",
+    )
+    registry = er.async_get(hass)
+    connection = registry.async_get_or_create(
+        Platform.SENSOR,
+        "test",
+        "corridor-sonoff-connection",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="corridor_main_switch_sonoff_connection",
+        original_name="Corridor Main Switch Connection",
+        original_device_class="enum",
+    )
+    rssi = registry.async_get_or_create(
+        Platform.SENSOR,
+        "test",
+        "corridor-sonoff-rssi",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="corridor_main_switch_sonoff_rssi",
+        original_name="Corridor Main Switch RSSI",
+        original_device_class="signal_strength",
+    )
+    registry.async_update_entity(
+        connection.entity_id,
+        name="Corridor Main Switch (SONOFF) Connection",
+    )
+    registry.async_update_entity(
+        rssi.entity_id,
+        name="Corridor Main Switch (SONOFF) RSSI",
+    )
+
+    suggestions = suggest_components(hass, [sonoff_device.id, matter_device.id])
+    names = {item.entity_ids: item.name for item in suggestions}
+
+    assert names[(connection.entity_id,)] == "Connection"
+    assert names[(rssi.entity_id,)] == "RSSI"

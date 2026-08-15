@@ -25,6 +25,8 @@ _GENERIC_TOKENS = {
     "wifi",
 }
 
+_GENERIC_SENSOR_KEYS = {"enum", "signal_strength"}
+
 
 @dataclass(frozen=True, slots=True)
 class SuggestedComponent:
@@ -92,7 +94,12 @@ def suggest_components(
     suggestions: list[SuggestedComponent] = []
     for (domain, key), candidates in grouped.items():
         candidates.sort(key=lambda item: item[0])
-        name = _display_name(candidates[0][1], key)
+        source_entry = candidates[0][1]
+        name = _display_name(
+            source_entry,
+            key,
+            device_tokens.get(source_entry.device_id or "", set()),
+        )
         suggestions.append(
             SuggestedComponent(
                 name=name,
@@ -159,6 +166,19 @@ def _semantic_key(
 
 def _purpose_tokens(entry: er.RegistryEntry, device_tokens: set[str]) -> list[str]:
     """Extract stable local-purpose tokens from an entity registry entry."""
+    explicit_tokens = [
+        token
+        for token in _ordered_tokens(entry.name or "")
+        if token not in _GENERIC_TOKENS and not _looks_like_hardware_token(token)
+    ]
+    explicit_purpose = [
+        token for token in explicit_tokens if token not in device_tokens
+    ]
+    if explicit_purpose:
+        return explicit_purpose
+    if len(explicit_tokens) == 1:
+        return explicit_tokens
+
     object_id = entry.entity_id.split(".", 1)[1]
     tokens = _ordered_tokens(object_id)
     ignored = device_tokens | _GENERIC_TOKENS
@@ -197,10 +217,16 @@ def _sensor_detail_key(entry: er.RegistryEntry, device_tokens: set[str]) -> str:
     return "_".join(purpose) or entry.id
 
 
-def _display_name(entry: er.RegistryEntry, key: str) -> str:
+def _display_name(entry: er.RegistryEntry, key: str, device_tokens: set[str]) -> str:
     """Return a local Title Case component name."""
     generic_names = {"", "switch", "sensor", "button", "select", "number"}
     display_key = key.rsplit(":", 1)[-1]
+    if entry.domain == Platform.SENSOR and display_key in _GENERIC_SENSOR_KEYS:
+        purpose = _purpose_tokens(entry, device_tokens)
+        if purpose:
+            if purpose == ["rssi"]:
+                return "RSSI"
+            return " ".join(purpose).title()
     if display_key not in generic_names and not re.fullmatch(
         r"[0-9a-f]{32}", display_key
     ):

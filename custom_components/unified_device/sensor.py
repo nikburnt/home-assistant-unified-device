@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import RoutingStatus
 from .controller import UnifiedDeviceController
@@ -79,6 +80,11 @@ class UnifiedSensor(UnifiedComponentEntity, SensorEntity):
         state = self.source_state
         if state is None:
             return None
+        device_class = getattr(self, "_attr_device_class", None)
+        if device_class in (SensorDeviceClass.TIMESTAMP, SensorDeviceClass.UPTIME):
+            return dt_util.parse_datetime(state.state)
+        if device_class is SensorDeviceClass.DATE:
+            return dt_util.parse_date(state.state)
         if getattr(self, "_attr_state_class", None) is not None:
             try:
                 return float(state.state)
