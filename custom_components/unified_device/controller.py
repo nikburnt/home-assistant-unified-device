@@ -27,6 +27,7 @@ from .const import (
     CONFLICT_DOMAINS,
     DEFAULT_CONFIRM_TIMEOUT,
     MAX_TRANSITIONS,
+    STATELESS_PLATFORMS,
     RoutingStatus,
 )
 from .models import ComponentConfig, ComponentRuntime, SourceRuntime, Transition
@@ -230,7 +231,8 @@ class UnifiedDeviceController:
         """Update route health and authority from a fresh source report."""
         source = component.sources[index]
         if state.state == "unavailable" or (
-            state.state == "unknown" and component.config.domain != Platform.BUTTON
+            state.state == "unknown"
+            and component.config.domain not in STATELESS_PLATFORMS
         ):
             self._degrade(component, index, f"state_{state.state}")
             return
@@ -298,7 +300,19 @@ class UnifiedDeviceController:
     ) -> None:
         """Send one action to the first capable healthy source."""
         component = self.components[component_id]
+        _LOGGER.debug(
+            "Unified Device %s waiting to route %s for %s",
+            self.entry.title,
+            service,
+            component.config.name,
+        )
         async with component.lock:
+            _LOGGER.debug(
+                "Unified Device %s routing %s for %s",
+                self.entry.title,
+                service,
+                component.config.name,
+            )
             operation_error: HomeAssistantError | None = None
             for index, source in enumerate(component.sources):
                 state = self._state(source)
@@ -314,11 +328,25 @@ class UnifiedDeviceController:
                 report_event = self._report_events[source.registry_entry_id]
                 report_event.clear()
                 try:
+                    _LOGGER.debug(
+                        "Unified Device %s calling %s.%s through %s for %s",
+                        self.entry.title,
+                        component.config.domain,
+                        service,
+                        source.entity_id,
+                        component.config.name,
+                    )
                     await self.hass.services.async_call(
                         component.config.domain,
                         service,
                         call_data,
                         blocking=True,
+                    )
+                    _LOGGER.debug(
+                        "Unified Device %s call through %s returned for %s",
+                        self.entry.title,
+                        source.entity_id,
+                        component.config.name,
                     )
                 except (TimeoutError, ConnectionError, HomeAssistantError) as err:
                     if _is_communication_error(
@@ -364,6 +392,13 @@ class UnifiedDeviceController:
                         )
                         continue
                     self._activate_after_confirmed_command(component, index)
+                    _LOGGER.debug(
+                        "Unified Device %s confirmed %s through %s for %s",
+                        self.entry.title,
+                        service,
+                        source.entity_id,
+                        component.config.name,
+                    )
                 elif component.active_index is None:
                     self._set_active(component, index, reason="action_succeeded")
 
@@ -712,7 +747,9 @@ class UnifiedDeviceController:
         """Return whether a source can currently participate in its route."""
         if source.entity_id is None or state is None or state.state == "unavailable":
             return False
-        return state.state != "unknown" or component.config.domain == Platform.BUTTON
+        return (
+            state.state != "unknown" or component.config.domain in STATELESS_PLATFORMS
+        )
 
     @staticmethod
     def _entity_id_at(component: ComponentRuntime, index: int | None) -> str | None:

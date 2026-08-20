@@ -1,5 +1,13 @@
 """Integration setup tests for Unified Device."""
 
+from datetime import timedelta
+
+from homeassistant.components.event import (
+    ATTR_EVENT_TYPE,
+    ATTR_EVENT_TYPES,
+    ATTR_MULTI_PRESS_COUNT,
+    EventDeviceClass,
+)
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     STATE_OFF,
@@ -9,6 +17,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.unified_device.const import (
@@ -122,6 +131,104 @@ async def test_setup_survives_when_all_source_entities_were_removed(
         if item.unique_id == "missing-device_missing-relay"
     )
     assert hass.states.get(relay.entity_id).state == STATE_UNAVAILABLE
+
+
+async def test_event_forwards_new_reports_without_replaying_old_state(
+    hass: HomeAssistant,
+) -> None:
+    """Only fresh events from the active source reach the logical event."""
+    source_config = MockConfigEntry(domain="test", title="Sources")
+    source_config.add_to_hass(hass)
+    registry = er.async_get(hass)
+    event_types = ["press_end", "multi_press_end"]
+    source = registry.async_get_or_create(
+        Platform.EVENT,
+        "test",
+        "button-1",
+        config_entry=source_config,
+        suggested_object_id="source_button_1",
+        original_device_class=EventDeviceClass.BUTTON,
+        capabilities={ATTR_EVENT_TYPES: event_types},
+    )
+    old_event = dt_util.utcnow() - timedelta(minutes=5)
+    hass.states.async_set(
+        source.entity_id,
+        old_event.isoformat(timespec="milliseconds"),
+        {ATTR_EVENT_TYPE: "press_end", ATTR_EVENT_TYPES: event_types},
+    )
+    await hass.async_block_till_done()
+
+    component = ComponentConfig(
+        component_id="button-1",
+        name="Button 1",
+        domain=Platform.EVENT,
+        source_entry_ids=(source.id,),
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Test Button",
+        data={
+            CONF_DEVICE_UID: "event-device",
+            CONF_SOURCE_DEVICES: ["sonoff", "matter"],
+            CONF_COMPONENTS: [component.as_dict()],
+        },
+        options={},
+        version=1,
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    public_entry = next(
+        item
+        for item in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if item.unique_id == "event-device_button-1"
+    )
+    assert public_entry.original_device_class == EventDeviceClass.BUTTON
+    assert public_entry.capabilities == {ATTR_EVENT_TYPES: event_types}
+    assert hass.states.get(public_entry.entity_id).state == "unknown"
+
+    first_event = dt_util.utcnow()
+    hass.states.async_set(
+        source.entity_id,
+        first_event.isoformat(timespec="milliseconds"),
+        {ATTR_EVENT_TYPE: "press_end", ATTR_EVENT_TYPES: event_types},
+    )
+    await hass.async_block_till_done()
+    public_state = hass.states.get(public_entry.entity_id)
+    assert public_state.attributes[ATTR_EVENT_TYPE] == "press_end"
+    first_public_state = public_state.state
+
+    second_event = first_event + timedelta(milliseconds=1)
+    hass.states.async_set(
+        source.entity_id,
+        second_event.isoformat(timespec="milliseconds"),
+        {
+            ATTR_EVENT_TYPE: "multi_press_end",
+            ATTR_EVENT_TYPES: event_types,
+            ATTR_MULTI_PRESS_COUNT: 2,
+        },
+    )
+    await hass.async_block_till_done()
+    public_state = hass.states.get(public_entry.entity_id)
+    assert public_state.state != first_public_state
+    assert public_state.attributes[ATTR_EVENT_TYPE] == "multi_press_end"
+    assert public_state.attributes[ATTR_MULTI_PRESS_COUNT] == 2
+
+    second_public_state = public_state.state
+    hass.states.async_set(source.entity_id, STATE_UNAVAILABLE)
+    hass.states.async_set(
+        source.entity_id,
+        second_event.isoformat(timespec="milliseconds"),
+        {
+            ATTR_EVENT_TYPE: "multi_press_end",
+            ATTR_EVENT_TYPES: event_types,
+            ATTR_MULTI_PRESS_COUNT: 2,
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(public_entry.entity_id).state == second_public_state
 
 
 async def test_enum_sensor_combines_options_from_all_sources(

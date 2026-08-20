@@ -26,6 +26,7 @@ _GENERIC_TOKENS = {
 }
 
 _GENERIC_SENSOR_KEYS = {"enum", "signal_strength"}
+_BUTTON_POSITION = re.compile(r"\b(?:button|channel)[ _-]*(\d+)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +151,14 @@ def _semantic_key(
         return entry.translation_key or str(device_class)
     if domain == Platform.UPDATE and device_class:
         return str(device_class)
-    if domain == Platform.SWITCH and domain_count == 1:
+    if domain == Platform.EVENT:
+        purpose = _purpose_tokens(entry, device_tokens)
+        if purpose and purpose != ["button"]:
+            return "_".join(purpose)
+        for value in (entry.name, entry.entity_id, entry.original_name):
+            if value and (match := _BUTTON_POSITION.search(value.lower())):
+                return f"button_{match.group(1)}"
+    if domain == Platform.SWITCH and domain_count == 1 and not entry.name:
         return domain
     if domain in {Platform.SWITCH, Platform.BUTTON, Platform.SELECT, Platform.NUMBER}:
         purpose = _purpose_tokens(entry, device_tokens)
@@ -219,7 +227,7 @@ def _sensor_detail_key(entry: er.RegistryEntry, device_tokens: set[str]) -> str:
 
 def _display_name(entry: er.RegistryEntry, key: str, device_tokens: set[str]) -> str:
     """Return a local Title Case component name."""
-    generic_names = {"", "switch", "sensor", "button", "select", "number"}
+    generic_names = {"", "switch", "sensor", "event", "button", "select", "number"}
     display_key = key.rsplit(":", 1)[-1]
     if entry.domain == Platform.SENSOR and display_key in _GENERIC_SENSOR_KEYS:
         purpose = _purpose_tokens(entry, device_tokens)

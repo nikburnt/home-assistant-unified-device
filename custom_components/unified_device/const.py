@@ -22,6 +22,7 @@ MAX_TRANSITIONS = 20
 SUPPORTED_PLATFORMS = (
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.EVENT,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
@@ -38,6 +39,8 @@ CONFLICT_DOMAINS = frozenset(
         Platform.SWITCH,
     }
 )
+
+STATELESS_PLATFORMS = frozenset({Platform.BUTTON, Platform.EVENT})
 
 
 class RoutingStatus(StrEnum):

@@ -198,6 +198,44 @@ async def test_sonoff_and_matter_switch_purposes_keep_word_order(
     assert frozenset((native_led.entity_id,)) in by_sources
 
 
+async def test_event_button_positions_are_suggested_separately(
+    hass: HomeAssistant,
+) -> None:
+    """Default Button 1 and Button 2 events cannot collapse into one component."""
+    source_entry = MockConfigEntry(domain="test", title="Sources")
+    source_entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "sonoff")},
+        name="Kitchen Entrance Switch (SONOFF)",
+    )
+    registry = er.async_get(hass)
+    button_1 = registry.async_get_or_create(
+        Platform.EVENT,
+        "test",
+        "button-1",
+        config_entry=source_entry,
+        device_id=device.id,
+        suggested_object_id="sonoff_1000000000_button_1",
+        original_name="Kitchen Entrance Button 1",
+    )
+    button_2 = registry.async_get_or_create(
+        Platform.EVENT,
+        "test",
+        "button-2",
+        config_entry=source_entry,
+        device_id=device.id,
+        suggested_object_id="sonoff_1000000000_button_2",
+        original_name="Kitchen Entrance Button 2",
+    )
+
+    suggestions = suggest_components(hass, [device.id])
+    by_sources = {item.entity_ids: item for item in suggestions}
+
+    assert by_sources[(button_1.entity_id,)].name == "Button 1"
+    assert by_sources[(button_2.entity_id,)].name == "Button 2"
+
+
 async def test_explicit_channel_name_can_overlap_device_name(
     hass: HomeAssistant,
 ) -> None:
@@ -268,6 +306,65 @@ async def test_explicit_channel_name_can_overlap_device_name(
     )
     assert matching.name == "Main"
     assert matching.entity_ids == (sonoff_main.entity_id, matter_main.entity_id)
+
+
+async def test_single_matter_switch_uses_explicit_channel_name(
+    hass: HomeAssistant,
+) -> None:
+    """An explicitly named single Matter relay matches a multi-relay source."""
+    source_entry = MockConfigEntry(domain="test", title="Sources")
+    source_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    sonoff_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "bathroom-sonoff")},
+        name="Master Bathroom Switch (SONOFF)",
+    )
+    matter_device = devices.async_get_or_create(
+        config_entry_id=source_entry.entry_id,
+        identifiers={("test", "bathroom-matter")},
+        name="Master Bathroom Switch (Matter)",
+    )
+    registry = er.async_get(hass)
+    sonoff_main = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "bathroom-sonoff-main",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="master_bathroom_sonoff_main",
+    )
+    registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "bathroom-sonoff-led",
+        config_entry=source_entry,
+        device_id=sonoff_device.id,
+        suggested_object_id="master_bathroom_sonoff_led",
+    )
+    matter_main = registry.async_get_or_create(
+        Platform.SWITCH,
+        "test",
+        "bathroom-matter-main",
+        config_entry=source_entry,
+        device_id=matter_device.id,
+        suggested_object_id="master_bathroom_matter_main",
+        translation_key="switch",
+    )
+    registry.async_update_entity(sonoff_main.entity_id, name="Main")
+    registry.async_update_entity(matter_main.entity_id, name="Main")
+
+    suggestions = suggest_components(hass, [sonoff_device.id, matter_device.id])
+    matching = [
+        item for item in suggestions if matter_main.entity_id in item.entity_ids
+    ]
+
+    assert len(matching) == 1
+    assert matching[0].name == "Main"
+    assert matching[0].entity_ids == (
+        sonoff_main.entity_id,
+        matter_main.entity_id,
+    )
 
 
 async def test_generic_sensor_classes_use_local_purpose_names(

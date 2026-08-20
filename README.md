@@ -35,12 +35,16 @@ The first release supports:
 - `sensor`
 - `binary_sensor`
 - `button`
+- `event`
 - `number`
 - `select`
 - `update`
 
 Sources in one component must belong to the same domain. Explicit cross-domain
 adapters are planned for a later release.
+
+Event components forward only new events from the active source. Existing event
+timestamps are not replayed during setup, source recovery, or failover.
 
 ## Failure handling
 
@@ -107,7 +111,7 @@ that every conversion remains visible and user-controlled.
 
 ## Development
 
-The test baseline is Home Assistant 2026.7.4 on Python 3.14.
+The test baseline is Home Assistant 2026.8.1 on Python 3.14.
 
 ```bash
 python3.14 -m venv .venv
