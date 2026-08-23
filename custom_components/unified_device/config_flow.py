@@ -331,7 +331,7 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             CONF_COMPONENTS: [component.as_dict() for component in self._reviewed],
         }
         if self._reconfigure_entry is not None:
-            return self.async_update_reload_and_abort(
+            return self.async_update_and_abort(
                 self._reconfigure_entry,
                 title=self._name,
                 data=data,
