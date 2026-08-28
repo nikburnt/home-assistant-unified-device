@@ -26,6 +26,8 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_ADD_COMPONENT,
+    CONF_ADD_MANUAL_COMPONENTS,
     CONF_COMPONENT_NAME,
     CONF_COMPONENTS,
     CONF_CONFIRM_TIMEOUT,
@@ -65,6 +67,7 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._name = ""
         self._source_devices: list[str] = []
         self._device_uid = ""
+        self._add_manual_components = False
         self._drafts: list[_ComponentDraft] = []
         self._draft_index = 0
         self._reviewed: list[ComponentConfig] = []
@@ -88,6 +91,9 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._name = user_input[CONF_NAME]
                 self._source_devices = source_devices
                 self._device_uid = uuid4().hex
+                self._add_manual_components = user_input.get(
+                    CONF_ADD_MANUAL_COMPONENTS, False
+                )
                 self._prepare_drafts()
                 if not self._drafts:
                     errors[CONF_SOURCE_DEVICES] = "no_supported_entities"
@@ -119,6 +125,9 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._name = user_input[CONF_NAME]
                 self._source_devices = source_devices
                 self._device_uid = entry.data[CONF_DEVICE_UID]
+                self._add_manual_components = user_input.get(
+                    CONF_ADD_MANUAL_COMPONENTS, False
+                )
                 self._prepare_drafts(entry)
                 if not self._drafts:
                     errors[CONF_SOURCE_DEVICES] = "no_supported_entities"
@@ -179,6 +188,8 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._draft_index += 1
                 if self._draft_index < len(self._drafts):
                     return await self.async_step_component()
+                if self._add_manual_components:
+                    return await self.async_step_manual_component()
                 if not self._reviewed:
                     self._draft_index -= 1
                     errors["base"] = "component_required"
@@ -223,6 +234,97 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    async def async_step_manual_component(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add an arbitrary same-domain logical component."""
+        entries_by_device = enabled_entries_for_devices(self.hass, self._source_devices)
+        allowed_entity_ids = tuple(
+            entry.entity_id
+            for device_id in self._source_devices
+            for entry in entries_by_device[device_id]
+            if entry.entity_id not in self._used_entity_ids
+        )
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input[CONF_ADD_COMPONENT]:
+                if self._reviewed:
+                    return self._finish_flow()
+                errors["base"] = "component_required"
+            else:
+                name = str(user_input.get(CONF_COMPONENT_NAME, "")).strip()
+                source_entity_ids = list(user_input.get(CONF_SOURCE_ENTITIES, []))
+                if not name:
+                    errors[CONF_COMPONENT_NAME] = "component_name_required"
+                elif not source_entity_ids:
+                    errors[CONF_SOURCE_ENTITIES] = "source_required"
+                elif len(source_entity_ids) != len(set(source_entity_ids)):
+                    errors[CONF_SOURCE_ENTITIES] = "duplicate_source"
+                elif self._used_entity_ids.intersection(source_entity_ids):
+                    errors[CONF_SOURCE_ENTITIES] = "source_already_used"
+                elif any(
+                    entity_id not in allowed_entity_ids
+                    for entity_id in source_entity_ids
+                ):
+                    errors[CONF_SOURCE_ENTITIES] = "invalid_source"
+                else:
+                    registry = er.async_get(self.hass)
+                    entries = [
+                        registry.async_get(entity_id) for entity_id in source_entity_ids
+                    ]
+                    if any(entry is None or entry.disabled_by for entry in entries):
+                        errors[CONF_SOURCE_ENTITIES] = "source_unavailable"
+                    elif len({entry.domain for entry in entries if entry}) != 1:
+                        errors[CONF_SOURCE_ENTITIES] = "single_domain_required"
+                    else:
+                        domain = Platform(
+                            next(entry.domain for entry in entries if entry)
+                        )
+                        self._reviewed.append(
+                            ComponentConfig(
+                                component_id=uuid4().hex,
+                                name=name,
+                                domain=domain,
+                                source_entry_ids=tuple(
+                                    entry.id for entry in entries if entry
+                                ),
+                            )
+                        )
+                        self._used_entity_ids.update(source_entity_ids)
+                        return await self.async_step_manual_component()
+
+        defaults = user_input or {
+            CONF_ADD_COMPONENT: True,
+            CONF_COMPONENT_NAME: "",
+            CONF_SOURCE_ENTITIES: [],
+        }
+        return self.async_show_form(
+            step_id="manual_component",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_ADD_COMPONENT,
+                        default=defaults[CONF_ADD_COMPONENT],
+                    ): BooleanSelector(),
+                    vol.Optional(
+                        CONF_COMPONENT_NAME,
+                        default=defaults.get(CONF_COMPONENT_NAME, ""),
+                    ): TextSelector(),
+                    vol.Optional(
+                        CONF_SOURCE_ENTITIES,
+                        default=defaults.get(CONF_SOURCE_ENTITIES, []),
+                    ): EntitySelector(
+                        EntitySelectorConfig(
+                            include_entities=list(allowed_entity_ids),
+                            multiple=True,
+                            reorder=True,
+                        )
+                    ),
+                }
+            ),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(
@@ -243,6 +345,10 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_SOURCE_DEVICES,
                     default=defaults.get(CONF_SOURCE_DEVICES, []),
                 ): DeviceSelector(DeviceSelectorConfig(multiple=True)),
+                vol.Required(
+                    CONF_ADD_MANUAL_COMPONENTS,
+                    default=defaults.get(CONF_ADD_MANUAL_COMPONENTS, False),
+                ): BooleanSelector(),
             }
         )
 
@@ -272,48 +378,46 @@ class UnifiedDeviceConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else []
         )
         registry = er.async_get(self.hass)
-        unused_existing = set(range(len(existing_components)))
         drafts: list[_ComponentDraft] = []
-        for suggestion in suggestions:
-            suggested_ids = set(suggestion.entity_ids)
-            match_index: int | None = None
-            match_score = 0
-            for index in unused_existing:
-                existing = existing_components[index]
-                existing_entity_ids = {
-                    entry.entity_id
-                    for source_id in existing.source_entry_ids
-                    if (entry := registry.async_get(source_id)) is not None
-                }
-                score = len(suggested_ids.intersection(existing_entity_ids))
-                if existing.domain == suggestion.domain and score > match_score:
-                    match_index = index
-                    match_score = score
-
-            if match_index is None:
-                component_id = uuid4().hex
-                default_name = suggestion.name
-                default_entity_ids = suggestion.entity_ids
-            else:
-                existing = existing_components[match_index]
-                unused_existing.remove(match_index)
-                component_id = existing.component_id
-                default_name = existing.name
-                resolved = tuple(
-                    entry.entity_id
-                    for source_id in existing.source_entry_ids
-                    if (entry := registry.async_get(source_id)) is not None
-                    and not entry.disabled_by
-                    and entry.entity_id in allowed_by_domain[suggestion.domain]
+        claimed_existing_ids: set[str] = set()
+        for existing in existing_components:
+            allowed_entity_ids = allowed_by_domain.get(existing.domain, ())
+            default_entity_ids = tuple(
+                entry.entity_id
+                for source_id in existing.source_entry_ids
+                if (entry := registry.async_get(source_id)) is not None
+                and not entry.disabled_by
+                and entry.entity_id in allowed_entity_ids
+            )
+            claimed_existing_ids.update(default_entity_ids)
+            drafts.append(
+                _ComponentDraft(
+                    suggestion=SuggestedComponent(
+                        name=existing.name,
+                        domain=existing.domain,
+                        entity_ids=default_entity_ids,
+                    ),
+                    allowed_entity_ids=allowed_entity_ids,
+                    component_id=existing.component_id,
+                    default_name=existing.name,
+                    default_entity_ids=default_entity_ids,
                 )
-                default_entity_ids = resolved or suggestion.entity_ids
+            )
 
+        for suggestion in suggestions:
+            default_entity_ids = tuple(
+                entity_id
+                for entity_id in suggestion.entity_ids
+                if entity_id not in claimed_existing_ids
+            )
+            if not default_entity_ids:
+                continue
             drafts.append(
                 _ComponentDraft(
                     suggestion=suggestion,
                     allowed_entity_ids=allowed_by_domain[suggestion.domain],
-                    component_id=component_id,
-                    default_name=default_name,
+                    component_id=uuid4().hex,
+                    default_name=suggestion.name,
                     default_entity_ids=default_entity_ids,
                 )
             )

@@ -6,6 +6,8 @@ from homeassistant.const import Platform
 
 DOMAIN = "unified_device"
 
+CONF_ADD_COMPONENT = "add_component"
+CONF_ADD_MANUAL_COMPONENTS = "add_manual_components"
 CONF_COMPONENTS = "components"
 CONF_COMPONENT_ID = "component_id"
 CONF_COMPONENT_NAME = "component_name"

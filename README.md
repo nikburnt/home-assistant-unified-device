@@ -91,12 +91,14 @@ of the Home Assistant configuration and restart Home Assistant.
 
 1. Name the logical device.
 2. Select source devices in their default priority order.
-3. Review every suggested component.
-4. Reorder source entities per component when needed, or omit a component.
+3. Enable manual components when automatic discovery cannot distinguish channels.
+4. Review every suggested component.
+5. Reorder source entities per component when needed, omit a component, or add
+   same-domain components manually.
 
 Only enabled Entity Registry entries are offered. If a source is enabled later,
-use **Reconfigure** to add it. Reconfiguration retains stable logical entity
-identities whenever their source mappings remain recognizable.
+use **Reconfigure** to add it. Reconfiguration presents existing components
+before new suggestions and retains their stable logical entity identities.
 
 The confirmation timeout is configurable per logical device under
 **Configure**. It applies only to actions whose result can be observed safely,
