@@ -10,9 +10,12 @@ from homeassistant.components.event import (
 )
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
+    EntityCategory,
     Platform,
 )
 from homeassistant.core import HomeAssistant
@@ -82,9 +85,26 @@ async def test_setup_exposes_public_switch_and_diagnostics(
     relay_id = by_unique_id["test-device_relay"]
     problem_id = by_unique_id["test-device_routing_problem"]
     status_id = by_unique_id["test-device_routing_status"]
+    verbose_id = by_unique_id["test-device_verbose_logging"]
     assert hass.states.get(relay_id).state == STATE_OFF
     assert hass.states.get(problem_id).state == STATE_OFF
     assert hass.states.get(status_id).state == "primary"
+    assert hass.states.get(verbose_id).state == STATE_OFF
+    verbose_entry = registry.async_get(verbose_id)
+    relay_entry = registry.async_get(relay_id)
+    assert verbose_entry is not None
+    assert relay_entry is not None
+    assert verbose_entry.entity_category is EntityCategory.CONFIG
+    assert verbose_entry.device_id == relay_entry.device_id
+
+    await hass.services.async_call(
+        Platform.SWITCH,
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: verbose_id},
+        blocking=True,
+    )
+    assert entry.runtime_data.verbose_logging_enabled
+    assert hass.states.get(verbose_id).state == STATE_ON
 
     hass.states.async_set(primary.entity_id, STATE_UNAVAILABLE)
     await hass.async_block_till_done()
@@ -94,6 +114,13 @@ async def test_setup_exposes_public_switch_and_diagnostics(
 
     assert registry.async_get(primary.id).entity_id == "switch.primary"
     assert registry.async_get(fallback.id).entity_id == "switch.fallback"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.verbose_logging_enabled
+    assert hass.states.get(verbose_id).state == STATE_ON
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_setup_survives_when_all_source_entities_were_removed(

@@ -19,6 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.unified_device import controller as controller_module
 from custom_components.unified_device.const import (
     CONF_COMPONENTS,
     CONF_CONFIRM_TIMEOUT,
@@ -58,6 +59,26 @@ def make_entry(
         options={CONF_CONFIRM_TIMEOUT: confirm_timeout},
         version=1,
     )
+
+
+def test_verbose_logging_is_scoped_to_one_controller(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Only the enabled device promotes detailed messages to the normal log."""
+    enabled = UnifiedDeviceController(hass, make_entry(["primary", "fallback"]))
+    disabled = UnifiedDeviceController(hass, make_entry(["primary", "fallback"]))
+    caplog.set_level(logging.INFO, logger=controller_module.__name__)
+
+    enabled.async_set_verbose_logging(True)
+    caplog.clear()
+    enabled._log_verbose("enabled device detail")
+    disabled._log_verbose("disabled device detail")
+
+    assert "enabled device detail" in caplog.text
+    assert "disabled device detail" not in caplog.text
+    assert enabled.diagnostics()["verbose_logging_enabled"]
+    assert not disabled.diagnostics()["verbose_logging_enabled"]
 
 
 def register_sources(hass: HomeAssistant) -> tuple[str, str]:

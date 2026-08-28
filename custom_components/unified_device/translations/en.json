@@ -70,5 +70,12 @@
         }
       }
     }
+  },
+  "entity": {
+    "switch": {
+      "verbose_logging": {
+        "name": "Verbose logging"
+      }
+    }
   }
 }

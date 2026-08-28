@@ -64,7 +64,10 @@ Every logical device includes:
 - **Routing Problem** — a problem binary sensor;
 - **Routing Status** — `primary`, `failover`, `mixed`, `conflict`, or
   `degraded`;
-- **Last Routing Change** — timestamp of the latest routing transition.
+- **Last Routing Change** — timestamp of the latest routing transition;
+- **Verbose logging** — a configuration switch that promotes detailed runtime
+  messages for this logical device only. It is off by default and restored
+  after a restart.
 
 Home Assistant diagnostics include source order, current routes, states,
 `last_reported`, degradation reasons, conflicts, and the latest 20 routing

@@ -68,6 +68,7 @@ class UnifiedDeviceController:
         self._confirm_timeout = float(
             entry.options.get(CONF_CONFIRM_TIMEOUT, DEFAULT_CONFIRM_TIMEOUT)
         )
+        self._verbose_logging_enabled = False
 
     async def async_start(self) -> None:
         """Resolve sources and subscribe to HA events."""
@@ -110,6 +111,12 @@ class UnifiedDeviceController:
                 ),
             )
         )
+        self._log_verbose(
+            "Unified Device %s started with %d components and %d resolved sources",
+            self.entry.title,
+            len(self.components),
+            len(self._entity_ids),
+        )
 
     async def async_stop(self) -> None:
         """Remove listeners."""
@@ -123,6 +130,29 @@ class UnifiedDeviceController:
         """Subscribe an entity to controller updates."""
         self._listeners.add(listener)
         return lambda: self._listeners.discard(listener)
+
+    @property
+    def verbose_logging_enabled(self) -> bool:
+        """Return whether detailed logs are promoted for this device."""
+        return self._verbose_logging_enabled
+
+    @callback
+    def async_set_verbose_logging(self, enabled: bool) -> None:
+        """Enable or disable detailed logs for this device."""
+        if self._verbose_logging_enabled == enabled:
+            return
+        self._verbose_logging_enabled = enabled
+        _LOGGER.info(
+            "Verbose logging %s for Unified Device %s",
+            "enabled" if enabled else "disabled",
+            self.entry.title,
+        )
+        self._notify_listeners()
+
+    def _log_verbose(self, message: str, *args: Any) -> None:
+        """Log details at INFO only when this device opts in."""
+        log = _LOGGER.info if self._verbose_logging_enabled else _LOGGER.debug
+        log(message, *args)
 
     @callback
     def _notify_listeners(self) -> None:
@@ -151,6 +181,13 @@ class UnifiedDeviceController:
         entity_id = event.data.get("entity_id")
         if state is None or entity_id is None:
             return
+        self._log_verbose(
+            "Unified Device %s source %s reported %s via %s",
+            self.entry.title,
+            entity_id,
+            state.state,
+            event.event_type,
+        )
         registry_entry = er.async_get(self.hass).async_get(entity_id)
         if registry_entry is None:
             return
@@ -300,14 +337,14 @@ class UnifiedDeviceController:
     ) -> None:
         """Send one action to the first capable healthy source."""
         component = self.components[component_id]
-        _LOGGER.debug(
+        self._log_verbose(
             "Unified Device %s waiting to route %s for %s",
             self.entry.title,
             service,
             component.config.name,
         )
         async with component.lock:
-            _LOGGER.debug(
+            self._log_verbose(
                 "Unified Device %s routing %s for %s",
                 self.entry.title,
                 service,
@@ -328,7 +365,7 @@ class UnifiedDeviceController:
                 report_event = self._report_events[source.registry_entry_id]
                 report_event.clear()
                 try:
-                    _LOGGER.debug(
+                    self._log_verbose(
                         "Unified Device %s calling %s.%s through %s for %s",
                         self.entry.title,
                         component.config.domain,
@@ -342,7 +379,7 @@ class UnifiedDeviceController:
                         call_data,
                         blocking=True,
                     )
-                    _LOGGER.debug(
+                    self._log_verbose(
                         "Unified Device %s call through %s returned for %s",
                         self.entry.title,
                         source.entity_id,
@@ -392,7 +429,7 @@ class UnifiedDeviceController:
                         )
                         continue
                     self._activate_after_confirmed_command(component, index)
-                    _LOGGER.debug(
+                    self._log_verbose(
                         "Unified Device %s confirmed %s through %s for %s",
                         self.entry.title,
                         service,
@@ -693,6 +730,7 @@ class UnifiedDeviceController:
         """Return credentials-free runtime diagnostics."""
         return {
             "routing_status": self.routing_status,
+            "verbose_logging_enabled": self._verbose_logging_enabled,
             "last_routing_change": (
                 self._last_routing_change.isoformat()
                 if self._last_routing_change
